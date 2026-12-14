@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -25,3 +27,17 @@ class SpinResponse(BaseModel):
     prize_code: str
     prize_name: str
     spin_id: int
+
+
+class SpinHistoryItem(BaseModel):
+    spin_id: int
+    player_name: str
+    masked_phone_number: str | None
+    has_address: bool
+    prize_name: str
+    created_at: datetime
+
+
+class SpinHistoryPage(BaseModel):
+    items: list[SpinHistoryItem]
+    next_before_id: int | None
