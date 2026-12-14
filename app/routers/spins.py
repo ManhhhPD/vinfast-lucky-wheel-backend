@@ -1,13 +1,47 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Prize, SpinResult
-from app.schemas import SpinRequest, SpinResponse
+from app.schemas import SpinHistoryItem, SpinHistoryPage, SpinRequest, SpinResponse
 from app.services.spin import choose_prize
 
 router = APIRouter(prefix="/api/spins", tags=["spins"])
+
+
+@router.get("", response_model=SpinHistoryPage)
+def list_spins(
+    limit: int = Query(default=20, ge=1, le=100),
+    before_id: int | None = Query(default=None, ge=1, le=2**63 - 1),
+    db: Session = Depends(get_db),
+) -> SpinHistoryPage:
+    query = select(
+        SpinResult.id,
+        SpinResult.player_name,
+        SpinResult.phone_number,
+        SpinResult.address,
+        Prize.name,
+        SpinResult.created_at,
+    ).join(SpinResult.prize)
+    if before_id is not None:
+        query = query.where(SpinResult.id < before_id)
+    rows = db.execute(query.order_by(SpinResult.id.desc()).limit(limit + 1)).all()
+
+    items = []
+    for spin_id, player_name, phone_number, address, prize_name, created_at in rows[:limit]:
+        phone_digits = "".join(char for char in (phone_number or "") if char in "0123456789")
+        masked_phone = f"••••••{phone_digits[-4:]}" if len(phone_digits) >= 8 else "••••••"
+        items.append(SpinHistoryItem(
+            spin_id=spin_id,
+            player_name=player_name,
+            masked_phone_number=masked_phone if (phone_number or "").strip() else None,
+            has_address=bool((address or "").strip()),
+            prize_name=prize_name,
+            created_at=created_at,
+        ))
+
+    return SpinHistoryPage(items=items, next_before_id=items[-1].spin_id if len(rows) > limit else None)
 
 
 @router.post("", response_model=SpinResponse, status_code=201)
